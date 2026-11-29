@@ -33,7 +33,6 @@ transportlab/api.py has relevant functions.
 
 from __future__ import annotations
 import struct
-import heapq
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -67,8 +66,7 @@ class SendState:
     next_seq: int = 0
     base: int = 0
     sent_until: int = 0
-    backlog: list = field(default_factory=list)
-    enqueue_order: int = 0
+    backlog: deque = field(default_factory = deque)
     outstanding: dict = field(default_factory = dict)
     gap_evidence: dict = field(default_factory = dict)
     fast_retransmitted: set = field(default_factory = set)
@@ -106,11 +104,11 @@ class MySender(Sender):
         payload = msg.payload
         count = max(1, (len(payload) + FRAGMENT_SIZE - 1) // FRAGMENT_SIZE)
         for index in range(count):
+            seq = state.next_seq
+            state.next_seq += 1
             fragment = payload[index * FRAGMENT_SIZE:(index + 1) * FRAGMENT_SIZE]
-            # Absolute application deadline; untimed data remains reliable.
-            deadline = float("inf") if msg.deadline_s is None else msg.offered_s + msg.deadline_s
-            heapq.heappush(state.backlog, (deadline, state.enqueue_order, msg.msg_id, index, count, fragment))
-            state.enqueue_order += 1
+            packet = DATA_HEADER.pack(DATA, seq, msg.msg_id, index, count) + fragment
+            state.backlog.append((seq, packet))
         self._fill_window(msg.dst)
     def _timer_name(self, dst, seq):
         return f"rto:{dst}:{seq}"
@@ -163,11 +161,8 @@ class MySender(Sender):
 
     def _fill_window(self, dst):
         state = self.flows[dst]
-        while state.backlog and state.next_seq < state.base + WINDOW and len(state.outstanding) < int(state.cwnd):
-            _, _, msg_id, index, count, fragment = heapq.heappop(state.backlog)
-            seq = state.next_seq
-            state.next_seq += 1
-            packet = DATA_HEADER.pack(DATA, seq, msg_id, index, count) + fragment
+        while state.backlog and state.backlog[0][0] < state.base + WINDOW and len(state.outstanding) < int(state.cwnd):
+            seq, packet = state.backlog.popleft()
             state.outstanding[seq] = packet
             state.sent_until = seq + 1
             self._transmit(dst, seq)
