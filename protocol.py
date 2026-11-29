@@ -45,7 +45,8 @@ DATA, ACK = 0, 1
 DATA_HEADER = struct.Struct("!BIIHH")
 ACK_HEADER = struct.Struct("!BI")
 FRAGMENT_SIZE = MAX_DATAGRAM - DATA_HEADER.size
-WINDOW = 128
+WINDOW = 512
+MAX_CWND = 128
 RTO_S = 0.15
 ACK_EVERY = 4
 ACK_DELAY_S = 0.005
@@ -75,7 +76,7 @@ class SendState:
     rttvar: float = 0.0
     rto: float = RTO_S
     cwnd: float = INITIAL_CWND
-    ssthresh:float = WINDOW
+    ssthresh:float = MAX_CWND
     min_rtt: float = float("inf")
     previous_rtt:float | None = None
     rtt_growth_rounds: int = 0
@@ -148,7 +149,7 @@ class MySender(Sender):
                 state.cwnd += 1
             else:
                 state.cwnd += 1 / state.cwnd
-        state.cwnd = min(WINDOW, state.cwnd)
+        state.cwnd = min(MAX_CWND, state.cwnd)
 
     def _transmit(self, dst, seq):
         state = self.flows[dst]
